@@ -26,123 +26,216 @@
 {{- if eq (len $portEntries) 0 -}}
   {{- fail "at least one HTTP, gRPC, or TCP port is required" -}}
 {{- end }}
+{{- $baseName := default .Release.Name .Values.baseReleaseName -}}
+{{- $strategy := upper (toString (default "ROLLING" .Values.deploymentStrategy)) -}}
+{{- if not (has $strategy (list "ROLLING" "CANARY")) -}}
+  {{- fail "deploymentStrategy must be ROLLING or CANARY" -}}
+{{- end -}}
+{{- $totalReplicas := int (default 1 .Values.replicas) -}}
+{{- if lt $totalReplicas 1 -}}
+  {{- fail "replicas must be at least 1" -}}
+{{- end -}}
+{{- $newImage := .Values.image -}}
+{{- if .Values.registryURL -}}
+  {{- $newImage = printf "%s/%s" .Values.registryURL .Values.image -}}
+{{- end -}}
+{{- $stableName := printf "%s-stable" $baseName | trunc 63 | trimSuffix "-" -}}
+{{- $canaryName := printf "%s-canary" $baseName | trunc 63 | trimSuffix "-" -}}
+{{- $canaryAction := upper (toString (default "" .Values.canaryAction)) -}}
+{{- if and $canaryAction (not (has $canaryAction (list "PROMOTE" "ROLLBACK"))) -}}
+  {{- fail "canaryAction must be PROMOTE or ROLLBACK" -}}
+{{- end -}}
+{{- if $canaryAction -}}
+  {{- if ne $strategy "ROLLING" -}}
+    {{- fail "canary actions must use the ROLLING deployment strategy" -}}
+  {{- end -}}
+  {{- $actionImage := toString (default "" .Values.canaryActionImage) -}}
+  {{- if not $actionImage -}}
+    {{- $targetName := ternary $canaryName $stableName (eq $canaryAction "PROMOTE") -}}
+    {{- $target := lookup "apps/v1" "Deployment" .Values.namespace $targetName -}}
+    {{- if not $target -}}
+      {{- fail (printf "cannot %s canary: deployment %s was not found" (lower $canaryAction) $targetName) -}}
+    {{- end -}}
+    {{- $targetContainers := $target.spec.template.spec.containers -}}
+    {{- if eq (len $targetContainers) 0 -}}
+      {{- fail (printf "cannot %s canary: deployment %s has no application container" (lower $canaryAction) $targetName) -}}
+    {{- end -}}
+    {{- $actionImage = (index $targetContainers 0).image -}}
+  {{- end -}}
+  {{- $newImage = $actionImage -}}
+{{- end -}}
+{{- $workloads := list -}}
+{{- if eq $strategy "CANARY" -}}
+  {{- $weight := int (required "canaryWeight is required for CANARY deployments" .Values.canaryWeight) -}}
+  {{- if or (lt $weight 1) (gt $weight 99) -}}
+    {{- fail "canaryWeight must be between 1 and 99" -}}
+  {{- end -}}
+  {{- if lt $totalReplicas 2 -}}
+    {{- fail "CANARY deployments require at least 2 replicas" -}}
+  {{- end -}}
+  {{- $canaryReplicas := div (add (mul $totalReplicas $weight) 99) 100 -}}
+  {{- if ge $canaryReplicas $totalReplicas -}}
+    {{- $canaryReplicas = sub $totalReplicas 1 -}}
+  {{- end -}}
+  {{- $stableReplicas := sub $totalReplicas $canaryReplicas -}}
+  {{- $stableImage := toString (default "" .Values.canaryStableImage) -}}
+  {{- if not $stableImage -}}
+    {{- $existing := lookup "apps/v1" "Deployment" .Values.namespace $baseName -}}
+    {{- if not $existing -}}
+      {{- fail "CANARY deployment requires an existing rolling deployment; deploy once with ROLLING first" -}}
+    {{- end -}}
+    {{- $existingContainers := $existing.spec.template.spec.containers -}}
+    {{- if eq (len $existingContainers) 0 -}}
+      {{- fail "existing deployment has no application container to use as the stable image" -}}
+    {{- end -}}
+    {{- $stableImage = (index $existingContainers 0).image -}}
+  {{- end -}}
+  {{- $workloads = list
+        (dict "name" $baseName "replicas" 0 "image" $stableImage "track" "legacy" "tracked" false "keep" true)
+        (dict "name" $stableName "replicas" $stableReplicas "image" $stableImage "track" "stable" "tracked" true "keep" false)
+        (dict "name" $canaryName "replicas" $canaryReplicas "image" $newImage "track" "canary" "tracked" true "keep" false) -}}
+{{- else -}}
+  {{- $workloads = list (dict "name" $baseName "replicas" $totalReplicas "image" $newImage "track" "stable" "tracked" false "keep" true) -}}
+{{- end -}}
+{{- range $index, $workload := $workloads }}
+{{- if gt $index 0 }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ default .Release.Name .Values.baseReleaseName }}
-  namespace: {{.Values.namespace}}
+  name: {{ $workload.name }}
+  namespace: {{$.Values.namespace}}
+  labels:
+    release: {{ $baseName }}
+    prodhub.in/deployment-track: {{ $workload.track | quote }}
   annotations:
+    prodhub.in/deployment-strategy: {{ $strategy | quote }}
+    {{- if eq $strategy "CANARY" }}
+    prodhub.in/canary-weight: {{ toString $.Values.canaryWeight | quote }}
+    {{- end }}
+    {{- if $canaryAction }}
+    prodhub.in/canary-action: {{ $canaryAction | quote }}
+    {{- end }}
+    {{- if $workload.keep }}
     helm.sh/resource-policy: keep
+    {{- end }}
 spec:
-  replicas: {{ .Values.replicas | default 0 }}
+  replicas: {{ $workload.replicas }}
   selector:
     matchLabels:
-      release: {{ default .Release.Name .Values.baseReleaseName }}
+      release: {{ $baseName }}
+      {{- if $workload.tracked }}
+      prodhub.in/deployment-track: {{ $workload.track | quote }}
+      {{- end }}
   strategy:
     rollingUpdate:
       maxUnavailable: 0
-      maxSurge: "{{.Values.maxSurgePercentage}}%"
+      maxSurge: "{{ default 25 $.Values.maxSurgePercentage }}%"
     type: RollingUpdate
   template:
     metadata:
       labels:
-        release: {{ default .Release.Name .Values.baseReleaseName }}
-      {{- if or (eq .Values.namespace "prodhub") (eq .Values.namespace "cicaptain") (eq .Values.namespace "cloudedgedeployer") (eq .Values.namespace "gateway") }}
+        release: {{ $baseName }}
+        {{- if $workload.tracked }}
+        prodhub.in/deployment-track: {{ $workload.track | quote }}
+        {{- end }}
+      {{- if or (eq $.Values.namespace "prodhub") (eq $.Values.namespace "cicaptain") (eq $.Values.namespace "cloudedgedeployer") (eq $.Values.namespace "gateway") }}
       annotations:
         vault.hashicorp.com/role: prodhub-role
       {{- end }}
     spec:
-      {{- if or (eq .Values.namespace "prodhub") (eq .Values.namespace "cicaptain") (eq .Values.namespace "cloudedgedeployer") (eq .Values.namespace "gateway") }}
+      {{- if or (eq $.Values.namespace "prodhub") (eq $.Values.namespace "cicaptain") (eq $.Values.namespace "cloudedgedeployer") (eq $.Values.namespace "gateway") }}
       # Must match the name rendered by the service-account chart.  The
       # default is also the name bound to the Vault Kubernetes auth role.
-      serviceAccountName: {{ default "prodhub-sa" .Values.serviceAccountName }}
-      {{- else if .Values.serviceAccountName }}
-      serviceAccountName: {{ .Values.serviceAccountName }}
+      serviceAccountName: {{ default "prodhub-sa" $.Values.serviceAccountName }}
+      {{- else if $.Values.serviceAccountName }}
+      serviceAccountName: {{ $.Values.serviceAccountName }}
       {{- end }}
       terminationGracePeriodSeconds: 60
       dnsPolicy: ClusterFirst
       imagePullSecrets:
-      - name: {{ default .Release.Name .Values.baseReleaseName }}-secret-dockerregistry
-      {{- if eq .Values.isNodeSelectorEnabled "enabled" }}
+      - name: {{ default $.Release.Name $.Values.baseReleaseName }}-secret-dockerregistry
+      {{- if eq $.Values.isNodeSelectorEnabled "enabled" }}
       tolerations:
       - effect: NoSchedule
         key: app
         operator: Equal
-        value: {{.Values.nodeSelectorApp}}
+        value: {{$.Values.nodeSelectorApp}}
       nodeSelector:
-        app: {{.Values.nodeSelectorApp}}
+        app: {{$.Values.nodeSelectorApp}}
       {{- end}}
       containers:
-      - image: {{ if .Values.registryURL }}{{ printf "%s/%s" .Values.registryURL .Values.image | quote }}{{ else }}{{ .Values.image | quote }}{{ end }}
-        name: {{ .Values.serviceName | default (default .Release.Name .Values.baseReleaseName) }}
-        command: [{{.Values.startUpCommand}}] 
+      - image: {{ $workload.image | quote }}
+        name: {{ $.Values.serviceName | default (default $.Release.Name $.Values.baseReleaseName) }}
+        command: [{{$.Values.startUpCommand}}]
         ports:
         {{- range $entry := $portEntries }}
         - name: {{ printf "%s-%d" $entry.kind $entry.port | trunc 15 | trimSuffix "-" }}
           containerPort: {{ $entry.port }}
           protocol: TCP
         {{- end }}
-        {{- if eq .Values.isStartupEnabled "enabled"}}
+        {{- if eq $.Values.isStartupEnabled "enabled"}}
         startupProbe:
           initialDelaySeconds: 10
           timeoutSeconds: 5
           periodSeconds: 5
-          failureThreshold: {{ mul .Values.serviceStartupTime 12 }}
+          failureThreshold: {{ mul $.Values.serviceStartupTime 12 }}
           httpGet:
-            path: {{.Values.startupProbePath}}
-            port: {{.Values.startupProbePort}}
+            path: {{$.Values.startupProbePath}}
+            port: {{$.Values.startupProbePort}}
         {{- end}}
         readinessProbe:
-          initialDelaySeconds: {{ .Values.readinessInitialDelay | default 45 }}
-          successThreshold: {{ add (div .Values.serviceWarmupTime 5) 1 }}
+          initialDelaySeconds: {{ $.Values.readinessInitialDelay | default 45 }}
+          successThreshold: {{ add (div $.Values.serviceWarmupTime 5) 1 }}
           timeoutSeconds: 5
           periodSeconds: 5
           failureThreshold: 3
           httpGet:
-            {{- if or (ne .Values.readinessAuthorization "na") (ne .Values.readinessContentType "na") (ne .Values.readinessAccept "na") }}
+            {{- if or (ne $.Values.readinessAuthorization "na") (ne $.Values.readinessContentType "na") (ne $.Values.readinessAccept "na") }}
             httpHeaders:
-              {{- if ne .Values.readinessAuthorization "na"}}
+              {{- if ne $.Values.readinessAuthorization "na"}}
             - name: Authorization
-              value: {{.Values.authorization}}
+              value: {{$.Values.authorization}}
               {{- end}}
-              {{- if ne .Values.readinessContentType "na"}}
+              {{- if ne $.Values.readinessContentType "na"}}
             - name: Content-Type
-              value: {{.Values.contentType}}
+              value: {{$.Values.contentType}}
               {{- end}}
-              {{- if ne .Values.readinessAccept "na"}}
+              {{- if ne $.Values.readinessAccept "na"}}
             - name: accept
-              value: {{.Values.readinessAccept}}
+              value: {{$.Values.readinessAccept}}
               {{- end}}
             {{- end}}
-            path: {{.Values.readinessProbePath}}
-            port: {{.Values.readinessPort}}
+            path: {{$.Values.readinessProbePath}}
+            port: {{$.Values.readinessPort}}
         livenessProbe:
-          initialDelaySeconds: {{ .Values.livenessInitialDelay | default 90 }}
-          successThreshold: {{ add (div .Values.serviceWarmupTime 5) 1 }}
+          initialDelaySeconds: {{ $.Values.livenessInitialDelay | default 90 }}
+          successThreshold: {{ add (div $.Values.serviceWarmupTime 5) 1 }}
           timeoutSeconds: 5
           periodSeconds: 5
           failureThreshold: 3
           httpGet:
-            {{- if or (ne .Values.livenessAuthorization "na") (ne .Values.livenessContentType "na") (ne .Values.livenessAccept "na") }}
+            {{- if or (ne $.Values.livenessAuthorization "na") (ne $.Values.livenessContentType "na") (ne $.Values.livenessAccept "na") }}
             httpHeaders:
-              {{- if ne .Values.livenessAuthorization "na"}}
+              {{- if ne $.Values.livenessAuthorization "na"}}
             - name: Authorization
-              value: {{.Values.livenessAuthorization}}
+              value: {{$.Values.livenessAuthorization}}
               {{- end}}
-              {{- if ne .Values.livenessContentType "na"}}
+              {{- if ne $.Values.livenessContentType "na"}}
             - name: Content-Type
-              value: {{.Values.livenessContentType}}
+              value: {{$.Values.livenessContentType}}
               {{- end}}
-              {{- if ne .Values.livenessAccept "na"}}
+              {{- if ne $.Values.livenessAccept "na"}}
             - name: accept
-              value: {{.Values.livenessAccept}}
+              value: {{$.Values.livenessAccept}}
               {{- end}}
             {{- end}}
-            path: {{.Values.livenessProbePath}}
-            port: {{.Values.livenessPort}}
+            path: {{$.Values.livenessProbePath}}
+            port: {{$.Values.livenessPort}}
         env:
         - name: APP
-          value: {{.Values.serviceName}}
+          value: {{$.Values.serviceName}}
         - name: MY_POD_NAME
           valueFrom:
             fieldRef:
@@ -152,31 +245,32 @@ spec:
         - name: SERVER_PORT
           value: {{ (index $portEntries 0).port | quote }}
         - name: ENV
-          value: {{.Values.env}}
+          value: {{$.Values.env}}
         resources:
           requests:
-            cpu: {{.Values.cpuRequest}}
-            memory: {{.Values.memoryRequest}}
-            ephemeral-storage: {{.Values.ephemeralStorageRequest}}
+            cpu: {{$.Values.cpuRequest}}
+            memory: {{$.Values.memoryRequest}}
+            ephemeral-storage: {{$.Values.ephemeralStorageRequest}}
           limits:
-            cpu: {{.Values.cpuLimit}}
-            memory: {{.Values.memoryLimit}}
-            ephemeral-storage: {{.Values.ephemeralStorageLimit}}
+            cpu: {{$.Values.cpuLimit}}
+            memory: {{$.Values.memoryLimit}}
+            ephemeral-storage: {{$.Values.ephemeralStorageLimit}}
         volumeMounts:
-        - name: {{ default .Release.Name .Values.baseReleaseName }}-configs
+        - name: {{ default $.Release.Name $.Values.baseReleaseName }}-configs
           mountPath: /tmp/configs
       volumes:
-        {{- if eq .Values.isSharedMemoryEnabled "enabled"}}
-        - name: sharedmemory-{{.Values.serviceName}}
+        {{- if eq $.Values.isSharedMemoryEnabled "enabled"}}
+        - name: sharedmemory-{{$.Values.serviceName}}
           emptyDir:
             medium: Memory
-            sizeLimit: {{.Values.sharedMemoryLimit}}
+            sizeLimit: {{$.Values.sharedMemoryLimit}}
         {{- end}}
-        - name: {{ default .Release.Name .Values.baseReleaseName }}-configs
+        - name: {{ default $.Release.Name $.Values.baseReleaseName }}-configs
           configMap:
-            name: {{ default .Release.Name .Values.baseReleaseName }}-configs
+            name: {{ default $.Release.Name $.Values.baseReleaseName }}-configs
             defaultMode: 0777
             items:
-{{- with .Values.configItems}}
+{{- with $.Values.configItems}}
 {{ toYaml . | indent 14}}
 {{- end}}
+{{- end }}
