@@ -10,6 +10,22 @@ aiWorkspaceToken: ""
 aiWorkspacePreviewUrl: ""
 imagePullPolicy: Always
 replicas: 1
+networkPolicy:
+  # AI workspaces are untrusted workloads. Keep peer pods out of the workspace
+  # and allow only the configured ingress-controller namespaces to reach it.
+  enabled: true
+  ingressNamespaces:
+    - ingress-nginx
+    - traefik
+  # Public HTTPS APIs (GitHub, AI providers, and the ProdHub workspace URL) are
+  # allowed. RFC1918/link-local ranges remain blocked to prevent pod/service
+  # traversal. Set enabled=false only for clusters with an equivalent policy.
+  allowPublicEgress: true
+  dnsNamespaces:
+    - kube-system
+  dnsPodLabels:
+    - k8s-app=kube-dns
+    - k8s-app=coredns
 cpuRequest: 250m
 cpuLimit: 1000m
 memoryRequest: 256Mi

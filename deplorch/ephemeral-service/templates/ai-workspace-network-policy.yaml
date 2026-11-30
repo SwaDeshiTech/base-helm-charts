@@ -1,0 +1,61 @@
+{{- if and .Values.networkPolicy.enabled (eq (lower (toString .Values.aiCodeGenerationEnabled)) "true") }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ default .Release.Name .Values.baseReleaseName }}-ai-workspace-isolation
+  namespace: {{ required "namespace is required" .Values.namespace }}
+  labels:
+    release: {{ default .Release.Name .Values.baseReleaseName | quote }}
+    app.kubernetes.io/name: {{ default .Values.serviceName .Values.applicationName | quote }}
+    prodhub.in/ephemeral-environment: {{ .Values.namespace | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      release: {{ default .Release.Name .Values.baseReleaseName | quote }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- range .Values.networkPolicy.ingressNamespaces }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+    {{- end }}
+  egress:
+    {{- range $dnsNamespace := .Values.networkPolicy.dnsNamespaces }}
+      {{- range $.Values.networkPolicy.dnsPodLabels }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- $parts := splitList "=" . }}
+              {{ index $parts 0 | quote }}: {{ index $parts 1 | quote }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+      {{- end }}
+    {{- end }}
+    {{- if .Values.networkPolicy.allowPublicEgress }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::1/128
+              - fc00::/7
+              - fe80::/10
+      {{- end }}
+{{- end }}

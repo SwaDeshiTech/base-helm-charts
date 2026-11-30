@@ -8,6 +8,20 @@ environmentOrchestratorDns:
   options:
     - name: ndots
       value: "2"
+# Applied only to the AI workspace container when aiCodeGenerationEnabled=true.
+# The workspace is untrusted code and must not reach peer services in the
+# Preview Space namespace.
+networkPolicy:
+  enabled: true
+  ingressNamespaces:
+    - ingress-nginx
+    - traefik
+  allowPublicEgress: true
+  dnsNamespaces:
+    - kube-system
+  dnsPodLabels:
+    - k8s-app=kube-dns
+    - k8s-app=coredns
 # Preview Space containers receive a bounded writable /tmp volume.
 previewTmpEmptyDirSizeLimit: 1Gi
 aiWorkspaceCpuRequest: 250m
