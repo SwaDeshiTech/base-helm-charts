@@ -61,6 +61,15 @@ entries:
     version: 1.0.3
   deployment:
   - apiVersion: v2
+    created: "2026-12-24T00:08:11.660157+05:30"
+    description: A Helm chart to deploy a generic application
+    digest: 0ab408bd7a02c0dc6e9a88142218857600cd454194a401e26c23595bb143817a
+    name: deployment
+    type: application
+    urls:
+    - https://swadeshitech.github.io/base-helm-charts/deployment-1.0.20.tgz
+    version: 1.0.20
+  - apiVersion: v2
     created: "2026-11-09T18:56:23.951903+05:30"
     description: A Helm chart to deploy a generic application
     digest: 9ec0ac45b812b0abf9089bb141c7341713c814ef53ee32fe77f08b82feebf6bc
@@ -666,4 +675,4 @@ entries:
     urls:
     - https://swadeshitech.github.io/base-helm-charts/service-external-1.0.0.tgz
     version: 1.0.0
-generated: "2026-11-09T18:56:23.948057+05:30"
+generated: "2026-12-24T00:08:11.659928+05:30"

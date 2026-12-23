@@ -1,3 +1,30 @@
+{{- $identityEnabled := eq (include "deployment.identityEnabled" .) "true" -}}
+{{- $identity := .Values.installationIdentity | default dict -}}
+{{- $licensing := .Values.licensing | default dict -}}
+{{- $reservedEnv := list "APP" "MY_POD_NAME" "PORT" "SERVER_PORT" "ENV" -}}
+{{- if $identityEnabled -}}
+  {{- $reservedEnv = concat $reservedEnv (list "PRODHUB_INSTALLATION_ID_FILE") -}}
+{{- end -}}
+{{- if $licensing.publicKeySecret -}}
+  {{- $reservedEnv = concat $reservedEnv (list "PRODHUB_LICENSE_PUBLIC_KEY_FILE") -}}
+{{- end -}}
+{{- range .Values.extraEnv -}}
+  {{- if has .name $reservedEnv -}}
+    {{- fail (printf "extraEnv cannot override managed variable %s" .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $reservedVolumes := list (printf "%s-configs" (.Values.baseReleaseName | default .Release.Name)) (printf "sharedmemory-%s" (.Values.serviceName | default "")) -}}
+{{- if $identityEnabled -}}
+  {{- $reservedVolumes = append $reservedVolumes "installation-identity" -}}
+{{- end -}}
+{{- if $licensing.publicKeySecret -}}
+  {{- $reservedVolumes = append $reservedVolumes "license-verifier" -}}
+{{- end -}}
+{{- range concat (.Values.extraVolumes | default list) (.Values.extraVolumeMounts | default list) -}}
+  {{- if has .name $reservedVolumes -}}
+    {{- fail (printf "extra volumes/mounts cannot override managed volume %s" .name) -}}
+  {{- end -}}
+{{- end -}}
 {{- $portEntries := list -}}
 {{- $seenPorts := dict -}}
 {{- $portSources := list
@@ -233,6 +260,10 @@ spec:
             {{- end}}
             path: {{$.Values.livenessProbePath}}
             port: {{$.Values.livenessPort}}
+        {{- with $.Values.extraEnvFrom }}
+        envFrom:
+{{ toYaml . | indent 8 }}
+        {{- end }}
         env:
         - name: APP
           value: {{$.Values.serviceName}}
@@ -246,6 +277,17 @@ spec:
           value: {{ (index $portEntries 0).port | quote }}
         - name: ENV
           value: {{$.Values.env}}
+        {{- if $identityEnabled }}
+        - name: PRODHUB_INSTALLATION_ID_FILE
+          value: /run/prodhub-installation/installation-id
+        {{- end }}
+        {{- if $licensing.publicKeySecret }}
+        - name: PRODHUB_LICENSE_PUBLIC_KEY_FILE
+          value: /run/prodhub-license/public.pem
+        {{- end }}
+        {{- with $.Values.extraEnv }}
+{{ toYaml . | indent 8 }}
+        {{- end }}
         resources:
           requests:
             cpu: {{$.Values.cpuRequest}}
@@ -258,7 +300,41 @@ spec:
         volumeMounts:
         - name: {{ default $.Release.Name $.Values.baseReleaseName }}-configs
           mountPath: /tmp/configs
+        {{- if $identityEnabled }}
+        - name: installation-identity
+          mountPath: /run/prodhub-installation
+          readOnly: true
+        {{- end }}
+        {{- if $licensing.publicKeySecret }}
+        - name: license-verifier
+          mountPath: /run/prodhub-license
+          readOnly: true
+        {{- end }}
+        {{- with $.Values.extraVolumeMounts }}
+{{ toYaml . | indent 8 }}
+        {{- end }}
       volumes:
+        {{- if $identityEnabled }}
+        - name: installation-identity
+          secret:
+            secretName: {{ include "deployment.identitySecretName" $ | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ $identity.secretKey | default "installation-id" | quote }}
+                path: installation-id
+        {{- end }}
+        {{- if $licensing.publicKeySecret }}
+        - name: license-verifier
+          secret:
+            secretName: {{ $licensing.publicKeySecret | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ $licensing.publicKeyKey | default "public.pem" | quote }}
+                path: public.pem
+        {{- end }}
+        {{- with $.Values.extraVolumes }}
+{{ toYaml . | indent 8 }}
+        {{- end }}
         {{- if eq $.Values.isSharedMemoryEnabled "enabled"}}
         - name: sharedmemory-{{$.Values.serviceName}}
           emptyDir:
