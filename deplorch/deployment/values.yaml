@@ -1,0 +1,17 @@
+# The backend requires one stable identity shared by every replica and canary.
+# null enables it only when serviceName (or the base release name) is prodhub.
+installationIdentity:
+  enabled: null
+  existingSecret: ""
+  secretName: ""
+  secretKey: installation-id
+
+# Public verification key only. Provision this Secret outside the chart.
+licensing:
+  publicKeySecret: ""
+  publicKeyKey: public.pem
+
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []

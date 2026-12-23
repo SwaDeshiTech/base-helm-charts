@@ -1,0 +1,34 @@
+{{- $identity := .Values.installationIdentity | default dict -}}
+{{- if and (eq (include "deployment.identityEnabled" .) "true") (not $identity.existingSecret) -}}
+{{- $name := include "deployment.identitySecretName" . -}}
+{{- $namespace := required "namespace is required" .Values.namespace -}}
+{{- $key := $identity.secretKey | default "installation-id" -}}
+{{- $old := lookup "v1" "Secret" $namespace $name -}}
+{{- $value := "" -}}
+{{- if $old -}}
+  {{- if not (hasKey ($old.data | default dict) $key) -}}
+    {{- fail (printf "installation identity Secret %s has no %s key; restore the existing identity" $name $key) -}}
+  {{- end -}}
+  {{- $value = index $old.data $key -}}
+  {{- $decoded := $value | b64dec -}}
+  {{- if gt (len $decoded) 128 -}}
+    {{- fail (printf "installation identity Secret %s exceeds the backend size limit" $name) -}}
+  {{- end -}}
+  {{- $uuid := trim $decoded -}}
+  {{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" $uuid) -}}
+    {{- fail (printf "installation identity Secret %s does not contain a canonical UUID" $name) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $value = uuidv4 | b64enc -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{ $key }}: {{ $value | quote }}
+{{- end }}
