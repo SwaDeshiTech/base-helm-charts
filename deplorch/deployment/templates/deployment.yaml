@@ -172,13 +172,8 @@ spec:
         vault.hashicorp.com/role: prodhub-role
       {{- end }}
     spec:
-      {{- if or (eq $.Values.namespace "prodhub") (eq $.Values.namespace "cicaptain") (eq $.Values.namespace "cloudedgedeployer") (eq $.Values.namespace "gateway") }}
-      # Must match the name rendered by the service-account chart.  The
-      # default is also the name bound to the Vault Kubernetes auth role.
-      serviceAccountName: {{ default "prodhub-sa" $.Values.serviceAccountName }}
-      {{- else if $.Values.serviceAccountName }}
-      serviceAccountName: {{ $.Values.serviceAccountName }}
-      {{- end }}
+      # Must match the service-account chart for this service.
+      serviceAccountName: {{ include "deployment.serviceAccountName" $ }}
       terminationGracePeriodSeconds: 60
       dnsPolicy: ClusterFirst
       imagePullSecrets:

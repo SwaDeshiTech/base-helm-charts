@@ -30,3 +30,32 @@ this session cannot resolve github.com; remote freshness is unverified.
 No remote publication, PR, merge or deployment has occurred. Select chart 1.0.20
 in the live deployment profile/template only after publication. Existing backend,
 Gateway/UI and migration rollout requirements remain separate.
+
+## Service-scoped service accounts — 2026-12-31
+
+The production AI gateway Service Account step collided with a ClusterRoleBinding
+owned by `prodhub-service-account`: the old chart named resources using the shared
+account and namespace. User requested service-specific resource names.
+
+Prepared service-account 1.0.7 and deployment 1.0.21, with matching defaults
+`<serviceName>-service-account` and TokenReview binding
+`prodhub-sa-vault-tokenreview-binding-<serviceName>`. Binding subjects, rolling
+workloads and all canary tracks use the same identity. Explicit account overrides
+are retained; required service names are validated. Existing namespace restrictions
+on TokenReview grants remain. No automatic resource adoption is added.
+
+Both immutable chart packages and index entries are included, leaving old packages
+available. Charts are owned by base-helm-charts; pipeline template/profile selection
+is owned by ProdHub and Vault auth role allowlists by the operator. Rollout requires
+both chart pins to be updated and exact Vault account bindings prepared, plus
+migration of shared-account consumers before upgrading the old owning release.
+ClusterRoleBinding names remain service-only as requested; service names must be
+unique across the supported namespaces within one cluster.
+
+Validation: all 17 offline rendering tests passed, strict Helm lint passed for
+both source charts and packages, source/package equivalence and index digests
+passed, and `git diff --check` passed. Source update only: no merge, live template
+changes, Vault changes or deployment has occurred.
+
+PR: [base-helm-charts #13](https://github.com/SwaDeshiTech/base-helm-charts/pull/13),
+branch `fix/service-scoped-service-accounts`. Pushed for review; not merged or deployed.

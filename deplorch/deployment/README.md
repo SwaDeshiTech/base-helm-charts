@@ -105,3 +105,12 @@ Validation: `python3 tests/test_deployment_identity.py` from repository root
 rendered resources, identity references, canary sharing, external key mounts,
 extra service inputs, invalid configuration and unchanged Gateway output versus
 1.0.19. Live lookup/upgrade persistence requires a cluster smoke test.
+
+## Service-scoped service accounts (1.0.21)
+
+The workload now defaults to `<serviceName>-service-account` in every namespace,
+matching service-account chart 1.0.7. `serviceName` is required when no explicit
+`serviceAccountName` is supplied. Explicit overrides remain supported and must be
+passed to both charts. Update both pinned chart versions together, provision the
+account before rolling pods, and update exact Vault role bindings first. See
+[service account rollout](../service-account/README.md) for migration details.
