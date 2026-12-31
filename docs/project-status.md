@@ -56,3 +56,6 @@ Validation: all 17 offline rendering tests passed, strict Helm lint passed for
 both source charts and packages, source/package equivalence and index digests
 passed, and `git diff --check` passed. Source update only: no merge, live template
 changes, Vault changes or deployment has occurred.
+
+PR: [base-helm-charts #13](https://github.com/SwaDeshiTech/base-helm-charts/pull/13),
+branch `fix/service-scoped-service-accounts`. Pushed for review; not merged or deployed.
