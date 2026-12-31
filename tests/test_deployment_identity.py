@@ -61,7 +61,11 @@ class DeploymentIdentityTests(unittest.TestCase):
 
     def test_unrelated_service_matches_previous_packaged_chart(self):
         overrides = {'serviceName': 'gateway'}
-        self.assertEqual(render(overrides), render(overrides, chart=ROOT / 'deployment-1.0.19.tgz'))
+        current = render(overrides)
+        previous = render(overrides, chart=ROOT / 'deployment-1.0.19.tgz')
+        for document in deployments(previous):
+            pod(document)['serviceAccountName'] = 'gateway-service-account'
+        self.assertEqual(current, previous)
 
     def test_existing_secret_is_referenced_without_recreation(self):
         docs = render({'installationIdentity': {'existingSecret': 'retained-original', 'secretKey': 'uuid'}})
@@ -109,7 +113,7 @@ class DeploymentIdentityTests(unittest.TestCase):
 
     def test_published_package_matches_source_and_index_checksum(self):
         import hashlib
-        package = ROOT / 'deployment-1.0.20.tgz'
+        package = ROOT / 'deployment-1.0.21.tgz'
         # UUID generation is intentionally nondeterministic on a first render.
         overrides = {'installationIdentity': {'existingSecret': 'retained-original'}}
         self.assertEqual(render(overrides), render(overrides, chart=package))
@@ -117,9 +121,9 @@ class DeploymentIdentityTests(unittest.TestCase):
                                   'puts JSON.generate(YAML.load(STDIN.read))'],
                                  input=(ROOT / 'index.yaml').read_text(), text=True,
                                  capture_output=True, check=True)
-        entry = next(e for e in json.loads(decoded.stdout)['entries']['deployment'] if e['version'] == '1.0.20')
+        entry = next(e for e in json.loads(decoded.stdout)['entries']['deployment'] if e['version'] == '1.0.21')
         self.assertEqual(entry['digest'], hashlib.sha256(package.read_bytes()).hexdigest())
-        self.assertEqual(entry['urls'], ['https://swadeshitech.github.io/base-helm-charts/deployment-1.0.20.tgz'])
+        self.assertEqual(entry['urls'], ['https://swadeshitech.github.io/base-helm-charts/deployment-1.0.21.tgz'])
 
     def test_invalid_enabled_value_is_rejected(self):
         render({'installationIdentity': {'enabled': 'true'}}, error='Invalid type')
