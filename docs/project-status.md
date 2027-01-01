@@ -59,3 +59,10 @@ changes, Vault changes or deployment has occurred.
 
 PR: [base-helm-charts #13](https://github.com/SwaDeshiTech/base-helm-charts/pull/13),
 branch `fix/service-scoped-service-accounts`. Pushed for review; not merged or deployed.
+
+
+## Managed workspace AI routing — 2027-01-01
+
+Implemented chart changes for scoped workspace gateway access, administrator model policy, credential-free onboarding notifications, and retained development internet access. See [protocol and staged rollout](workspace-ai-gateway-routing.md). Local checks are recorded in the PR; source is not merged or deployed. Companion repositories: ProdHub, prodhub-ai-gateway, prodhub-ai-workspace, cloudedge-deployer and base-helm-charts. No live migration, flag, template or Vault changes performed. Sensitive-content policy implementation and live provider smoke testing remain outstanding.
+
+Validation: all 21 render/package tests passed; strict source and packaged chart lint passed; package/source render equivalence and indexed SHA256 passed; git diff --check passed. aiworkspace 1.1.4 package/index are included but not published live.

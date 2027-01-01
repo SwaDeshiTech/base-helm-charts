@@ -68,6 +68,16 @@ spec:
               value: {{ .Values.aiWorkspaceUserID | quote }}
             - name: AI_PRODHUB_TOKEN
               value: {{ .Values.aiWorkspaceToken | quote }}
+            {{- if .Values.aiWorkspaceGatewayEnabled }}
+            - name: AI_GATEWAY_REQUIRED
+              value: "true"
+            - name: AI_GATEWAY_TOKEN
+              value: {{ required "managed workspace gateway token is required" .Values.aiWorkspaceGatewayToken | quote }}
+            - name: AI_GATEWAY_BASE_URL
+              value: {{ required "managed workspace gateway URL is required" .Values.aiWorkspaceGatewayURL | quote }}
+            - name: AI_WORKSPACE_ID
+              value: {{ required "managed workspace identity is required" .Values.aiWorkspaceId | quote }}
+            {{- end }}
             - name: AI_WORKSPACE_STANDALONE
               value: "true"
             - name: PRODHUB_PREVIEW_URL

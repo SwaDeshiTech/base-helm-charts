@@ -40,6 +40,20 @@ spec:
           port: 53
       {{- end }}
     {{- end }}
+    {{- if .Values.aiWorkspaceGatewayEnabled }}
+    # Managed inference may reach only the AI gateway's workload in its namespace.
+    # Existing public development access remains controlled by allowPublicEgress.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: prodhub-ai-gateway
+          podSelector:
+            matchLabels:
+              release: prodhub-ai-gateway
+      ports:
+        - protocol: TCP
+          port: 8080
+    {{- end }}
     {{- if .Values.networkPolicy.allowPublicEgress }}
     - to:
         - ipBlock:
