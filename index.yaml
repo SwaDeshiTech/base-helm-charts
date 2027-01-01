@@ -3,6 +3,16 @@ entries:
   aiworkspace:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2027-01-01T18:33:07.997183+05:30"
+    description: A standalone OpenCode workspace for an ephemeral environment
+    digest: ce9229733287a7c8d8b16a2c196145bef0f0c049f06f4e4b5e79772b7cec629a
+    name: aiworkspace
+    type: application
+    urls:
+    - https://swadeshitech.github.io/base-helm-charts/aiworkspace-1.1.4.tgz
+    version: 1.1.4
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-11-09T18:56:23.949137+05:30"
     description: A standalone OpenCode workspace for an ephemeral environment
     digest: 6d593c5371d0938d5c97d0770eaedb95e3b2718d35c742c2c577b37f4943d489

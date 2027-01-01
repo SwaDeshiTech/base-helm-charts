@@ -45,3 +45,9 @@ persistence:
   storageClass: ""
   # Set to mount a pre-provisioned claim rather than creating a per-workspace claim.
   existingClaim: ""
+
+# Only a scoped workspace gateway token is supplied; provider credentials remain in AI Gateway.
+aiWorkspaceGatewayEnabled: false
+aiWorkspaceGatewayToken: ""
+aiWorkspaceGatewayURL: "http://prodhub-ai-gateway.prodhub-ai-gateway.svc.cluster.local:8080/v1"
+aiWorkspaceId: ""
